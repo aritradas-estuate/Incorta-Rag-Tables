@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildIncortaEndpoint, IncortaClient } from '../src/incorta/client.js'
+import { buildIncortaEndpoint, IncortaApiError, IncortaClient } from '../src/incorta/client.js'
 
 describe('IncortaClient', () => {
   afterEach(() => {
@@ -107,5 +107,51 @@ describe('IncortaClient', () => {
         rowsCount: 350,
       },
     ])
+  })
+
+  it('normalizes JSON error bodies into readable API errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        text: async () => JSON.stringify({ message: 'A general exception has occurred.' }),
+      }),
+    )
+
+    const client = new IncortaClient({
+      baseUrl: 'https://demo.incorta.com',
+      tenantName: 'default',
+      accessToken: 'token-value-123',
+    })
+
+    await expect(client.listSchemaObjects('BROKEN_SCHEMA')).rejects.toMatchObject<Partial<IncortaApiError>>({
+      name: 'IncortaApiError',
+      message: 'A general exception has occurred.',
+      status: 500,
+    })
+  })
+
+  it('preserves plain-text error bodies in API errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        text: async () => 'Forbidden',
+      }),
+    )
+
+    const client = new IncortaClient({
+      baseUrl: 'https://demo.incorta.com',
+      tenantName: 'default',
+      accessToken: 'token-value-123',
+    })
+
+    await expect(client.listSchemas('PHYSICAL')).rejects.toMatchObject<Partial<IncortaApiError>>({
+      message: 'Forbidden',
+      status: 403,
+      responseBody: 'Forbidden',
+    })
   })
 })

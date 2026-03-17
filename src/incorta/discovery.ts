@@ -1,5 +1,5 @@
 import type { IncortaSchemaObjectRecord, SearchableTableRecord } from './types.js'
-import { IncortaClient } from './client.js'
+import { IncortaApiError, IncortaClient } from './client.js'
 
 export interface CollectPhysicalTablesOptions {
   maxSchemas?: number
@@ -9,8 +9,19 @@ export interface CollectPhysicalTablesOptions {
 
 export interface CollectPhysicalTablesResult {
   schemaCount: number
+  successfulSchemaCount: number
+  failedSchemaCount: number
   tableCount: number
   tables: SearchableTableRecord[]
+  warnings: CollectPhysicalTablesWarning[]
+}
+
+export interface CollectPhysicalTablesWarning {
+  schemaName: string
+  pageNumber: number
+  offset: number
+  status?: number
+  message: string
 }
 
 export function normalizeSearchValue(value: string) {
@@ -43,25 +54,47 @@ export async function collectPhysicalTables(
   const maxPagesPerSchema = options.maxPagesPerSchema ?? 10
   const schemas = (await client.listSchemas('PHYSICAL')).slice(0, maxSchemas)
   const objects: SearchableTableRecord[] = []
+  const warnings: CollectPhysicalTablesWarning[] = []
+  let successfulSchemaCount = 0
 
   for (const schema of schemas) {
     let offset = 0
+    let schemaFailed = false
 
     for (let pageNumber = 0; pageNumber < maxPagesPerSchema; pageNumber += 1) {
-      const page = await client.listSchemaObjects(schema.name, pageSize, offset)
-      objects.push(...page.map(toSearchableTableRecord))
+      try {
+        const page = await client.listSchemaObjects(schema.name, pageSize, offset)
+        objects.push(...page.map(toSearchableTableRecord))
 
-      if (page.length < pageSize) {
+        if (page.length < pageSize) {
+          break
+        }
+
+        offset += pageSize
+      } catch (error) {
+        schemaFailed = true
+        warnings.push({
+          schemaName: schema.name,
+          pageNumber: pageNumber + 1,
+          offset,
+          status: error instanceof IncortaApiError ? error.status : undefined,
+          message: error instanceof Error ? error.message : String(error),
+        })
         break
       }
+    }
 
-      offset += pageSize
+    if (!schemaFailed) {
+      successfulSchemaCount += 1
     }
   }
 
   return {
     schemaCount: schemas.length,
+    successfulSchemaCount,
+    failedSchemaCount: warnings.length,
     tableCount: objects.length,
     tables: objects,
+    warnings,
   }
 }

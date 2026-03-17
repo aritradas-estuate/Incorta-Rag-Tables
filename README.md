@@ -45,10 +45,18 @@ Fetch live metadata and print it:
 npm run cli -- index-tables
 ```
 
+By default this now prints a short summary and any schema-level warnings instead of dumping the full JSON payload.
+
 Fetch live metadata and save an index file:
 
 ```bash
 npm run cli -- index-tables --out ./tmp/incorta-index.json
+```
+
+Print machine-readable JSON instead:
+
+```bash
+npm run cli -- index-tables --json
 ```
 
 Search live metadata directly:

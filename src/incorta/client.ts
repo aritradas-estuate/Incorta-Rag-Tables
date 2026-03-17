@@ -6,11 +6,13 @@ import type {
 
 export class IncortaApiError extends Error {
   readonly status: number
+  readonly responseBody: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, responseBody = '') {
     super(message)
     this.name = 'IncortaApiError'
     this.status = status
+    this.responseBody = responseBody
   }
 }
 
@@ -62,6 +64,24 @@ export class IncortaClient {
     this.accessToken = options.accessToken
   }
 
+  private normalizeErrorMessage(responseBody: string) {
+    const trimmed = responseBody.trim()
+    if (!trimmed) {
+      return 'Incorta API request failed.'
+    }
+
+    try {
+      const parsed = JSON.parse(trimmed) as { message?: unknown }
+      if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        return parsed.message.trim()
+      }
+    } catch {
+      // Fall back to the raw body when the error is not JSON.
+    }
+
+    return trimmed
+  }
+
   private async fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(buildIncortaEndpoint(this.baseUrl, this.tenantName, path), {
       ...init,
@@ -74,7 +94,12 @@ export class IncortaClient {
     })
 
     if (!response.ok) {
-      throw new IncortaApiError(await response.text(), response.status)
+      const responseBody = await response.text()
+      throw new IncortaApiError(
+        this.normalizeErrorMessage(responseBody),
+        response.status,
+        responseBody,
+      )
     }
 
     return (await response.json()) as T
